@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Непоседа</title>
+<style>
+body{margin:0;overflow:hidden;background:#1d2440;color:#fff;font:16px system-ui,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}
+canvas{display:block}
+#hud{position:fixed;top:env(safe-area-inset-top);left:0;right:0;padding:8px 12px;text-align:center;text-shadow:0 1px 3px #000;pointer-events:none}
+#bar{height:14px;max-width:420px;margin:4px auto;background:#0008;border-radius:7px;overflow:hidden}
+#fill{height:100%;width:0;background:#ff5a4f}
+button,input{font:600 18px system-ui;border:0;border-radius:12px;padding:12px 18px;margin:6px}
+button{background:#ffd23f;color:#222}
+#menu{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#1d2440ee;text-align:center;padding:16px}
+#menu h1{font-size:42px;margin:0}
+#menu a{color:#ffd23f}
+#act{position:fixed;right:20px;bottom:calc(40px + env(safe-area-inset-bottom));display:none;min-width:130px}
+#joy{position:fixed;left:24px;bottom:calc(30px + env(safe-area-inset-bottom));width:120px;height:120px;border-radius:60px;background:#fff3}
+#knob{position:absolute;left:35px;top:35px;width:50px;height:50px;border-radius:25px;background:#fffc}
+#msg{position:fixed;top:35%;width:100%;text-align:center;font-size:24px;font-weight:700;text-shadow:0 2px 6px #000;pointer-events:none}
+</style></head><body>
+<div id="hud"><div id="info"></div><div id="bar"><div id="fill"></div></div><div id="bad"></div></div>
+<div id="msg"></div><div id="joy"><div id="knob"></div></div><button id="act"></button>
+<div id="menu"><h1>Непоседа</h1>
+<p>Один игрок становится малышом и шалит.<br>Остальные следят, чтобы с ним ничего не случилось.</p>
+<div id="who"></div><input id="name" placeholder="Твоё имя" maxlength="14"><input id="code" placeholder="Комната" value="дом" maxlength="12">
+<button id="join">Войти в дом</button><a href="https://roma05079.github.io/Games/">Вход через Games</a></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
+import {getAuth,onAuthStateChanged,signInAnonymously} from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
+import {getFirestore,doc,collection,setDoc,updateDoc,onSnapshot,increment,deleteDoc} from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
+
+const app=initializeApp({apiKey:"AIzaSyC7QGnlj414_pwm1A5RPJmSmYLbXCfEZ6s",authDomain:"games-2bac0.firebaseapp.com",projectId:"games-2bac0",storageBucket:"games-2bac0.firebasestorage.app",messagingSenderId:"525020419552",appId:"1:525020419552:web:8533985ff9bba018dc0785",measurementId:"G-69XDMED423"});
+const db=getFirestore(app),auth=getAuth(app),$=id=>document.getElementById(id);
+const ROUND=150,id=Math.random().toString(36).slice(2,10);
+
+/* вход: аккаунт Games (тот же Firebase), ?name= или сохранённое имя */
+const q=new URLSearchParams(location.search);
+$('name').value=q.get('name')||localStorage.getItem('np_name')||'';
+onAuthStateChanged(auth,u=>{
+  if(!u){signInAnonymously(auth).catch(()=>{});return}
+  const n=u.displayName||u.email?.split('@')[0];
+  if(n){$('name').value=n.slice(0,14);$('who').textContent='Ты вошёл через Games: '+n}
+});
+
+/* ---------- сцена ---------- */
+const S=1/17,R=new THREE.WebGLRenderer({antialias:true});
+R.setPixelRatio(Math.min(devicePixelRatio,1.5));R.setSize(innerWidth,innerHeight);document.body.appendChild(R.domElement);
+const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(75,innerWidth/innerHeight,.05,60);
+scene.background=new THREE.Color(0x1d2440);cam.rotation.order='YXZ';
+addEventListener('resize',()=>{R.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()});
+scene.add(new THREE.HemisphereLight(0xffffff,0x776655,.85));
+const sun=new THREE.DirectionalLight(0xffffff,.35);sun.position.set(3,8,5);scene.add(sun);
+const mats={},mat=c=>mats[c]||(mats[c]=new THREE.MeshLambertMaterial({color:c}));
+const solids=[];
+function mesh(g,c,x,y,z,p=scene){const m=new THREE.Mesh(g,mat(c));m.position.set(x,y,z);p.add(m);return m}
+/* координаты x,y как на плане; w,d тоже в единицах плана; h,base в метрах */
+function box(x,y,w,d,h,c,base=0,solid=false){
+  const m=mesh(new THREE.BoxGeometry(w*S,h,d*S),c,(x+w/2)*S,base+h/2,(y+d/2)*S);
+  if(solid)solids.push([x*S,y*S,(x+w)*S,(y+d)*S]);return m}
+
+/* полы: зал, кухня, прихожая, детская, родители, спальня, ванная, тамбур */
+[[140,182,105,111,0x5b4535],[140,55,107,127,0xb4aca4],[247,55,38,130,0x9a9aa8],[62,212,78,81,0xa9764a],
+ [62,55,78,157,0x8d6a4f],[247,185,86,108,0x96775a],[285,120,48,65,0xcfe0e4],[285,55,48,65,0x999999]]
+ .forEach(f=>box(f[0],f[1],f[2],f[3],.1,f[4],-.1));
+box(62,55,271,238,.05,0xe8e2d6,2.7);
+
+const W=(x,y,w,d,c)=>box(x,y,w,d,2.7,c,0,true);
+W(60,53,275,4,0xe9e4da);W(60,291,275,4,0xe9e4da);W(60,53,4,242,0xe9e4da);W(331,53,4,242,0xe9e4da);
+[[138,55,131],[138,208,10],[138,242,51]].forEach(a=>W(a[0],a[1],4,a[2],0xd9d4c8));
+W(62,210,78,4,0xd9d4c8);
+W(140,180,48,4,0xe6ddc8);W(218,180,29,4,0xe6ddc8);
+W(245,55,4,95,0xd8a48f);W(245,175,4,118,0xdcdad0);
+W(283,55,4,15,0x9fc4ae);W(283,94,4,46,0x9fc4ae);W(283,164,4,21,0x9fc4ae);
+W(285,118,46,4,0x5fa8c0);W(247,183,5,4,0x9fc4ae);W(275,183,56,4,0x9fc4ae);
+
+/* окна */
+[[85,55],[150,55],[205,55],[160,292],[200,292],[272,292]].forEach(a=>box(a[0],a[1]-(a[1]>100?2:-2),30,1,1.1,0x9fd4ff,.9));
+box(64,232,1,30,1.1,0x9fd4ff,.9);box(330,75,1,28,1.1,0x9fd4ff,.9);
+
+const F=(...a)=>box(...a.slice(0,6),a[6]||0,true);
+/* зал: диван, ёлка, телевизор, тумбы */
+F(228,212,16,56,.45,0xe8dcc0);box(239,212,5,56,.5,0x44424a,.45);
+box(142,250,2,30,.8,0x111111,1.1);box(144,253,1,24,.65,0x5ad1ff,1.17);
+F(142,248,12,34,.55,0x33231c);F(142,277,11,11,1.2,0x33231c);F(230,278,13,11,1.2,0x33231c);
+[[.6,.35],[.47,.8],[.32,1.25]].forEach(a=>mesh(new THREE.ConeGeometry(a[0],.8,10),0x1f7a3d,192*S,a[1]+.2,278*S));
+mesh(new THREE.OctahedronGeometry(.13),0xffd23f,192*S,1.93,278*S);
+for(let i=0;i<14;i++)mesh(new THREE.SphereGeometry(.05),[0xff5a4f,0xffd23f,0x5ad1ff][i%3],192*S+Math.sin(i*2.4)*(.52-i*.028),.35+i*.09,278*S+Math.cos(i*2.4)*(.52-i*.028));
+/* кухня: гарнитур, холодильник, остров, стол */
+F(142,58,11,78,.9,0x34353d);box(142,58,7,78,.7,0xece4d2,1.5);F(142,136,13,16,1.9,0xece4d2);
+F(170,62,9,52,.95,0x34353d);F(204,90,28,46,.75,0xdddddd);F(195,94,7,38,.45,0xd98e73);
+/* детская */
+F(65,272,44,18,.45,0xf4f4f4);box(65,288,44,3,.7,0xc2407a,.45);
+F(104,215,34,17,.45,0xf4f4f4);F(66,214,34,9,.75,0xeeeeee);box(72,215,14,7,.4,0x66c2a5,.75);
+box(90,250,26,18,.08,0x3550c8);
+/* родители, спальня, ванная, прихожая */
+F(65,90,40,55,.5,0x7f8fb5);F(65,58,60,13,2,0x6b4a36);F(122,130,15,50,.8,0x8a6a50);
+F(295,220,35,55,.5,0xb07a8a);F(250,276,30,14,1.4,0x6b4a36);
+F(319,168,11,14,.42,0xffffff);F(288,172,18,11,.85,0xffffff);F(310,123,20,14,.6,0xffffff);
+F(248,58,34,9,1.5,0x555566);[0xd9cfb8,0xf2a7c3,0x222222].forEach((c,i)=>box(252+i*9,66,7,3,.7,c,.8));
+
+/* ---------- опасности, ловушки, то что можно сломать ---------- */
+const items=[];
+function add(type,name,x,y,c,geo,h){
+  const m=mesh(geo,c,x*S,h,y*S);items.push({type,name,x:x*S,z:y*S,m,h,k:'i'+items.length})}
+const B=(a,b,c)=>new THREE.BoxGeometry(a,b,c),C=(r,h)=>new THREE.CylinderGeometry(r,r,h,12);
+[['Плита',155,72,0xff3b1f,C(.22,.05),.93],['Чайник',155,105,0xdddddd,C(.14,.25),1.03],['Ножи',168,80,0xb8c4cc,B(.08,.25,.3),1.05],
+['Розетка в зале',243,196,0xffee55,B(.05,.2,.2),.35],['Гирлянда',203,272,0xff44aa,new THREE.TorusGeometry(.18,.04,6,12),.15],
+['Окно в детской',68,247,0xff8800,B(.06,.08,.5),.9],['Батарея',66,262,0x5b76a8,B(.15,.5,.8),.35],
+['Бытовая химия',327,140,0x8844ff,C(.12,.4),.2],['Фен у раковины',297,177,0x222222,B(.3,.15,.15),.95],
+['Входная дверь',320,62,0x8b5a2b,B(.8,2,.08),1],['Утюг',128,155,0x3399ff,B(.2,.18,.35),.9],['Аптечка',128,140,0xff2222,B(.25,.2,.25),.9],
+['Лестница',256,140,0xc8903a,B(.15,1.8,.5),.9],['Инструменты',320,205,0xff6600,B(.5,.25,.3),.13]]
+.forEach(a=>add('d',...a));
+[['Кубики',200,230],['Банановая кожура',203,170],['Лужа мыла',266,160],['Шарики',266,90],['Машинка',120,245],['Клей',190,145],['Носки',115,175],['Ведро',270,215]]
+.forEach(a=>add('t',a[0],a[1],a[2],0x39d98a,C(.28,.04),.03));
+[['Вазу с перьями',236,190],['Орхидею',158,244],['Аквариум',70,225],['Стопку тарелок',214,105],['Лампу',112,75],['Рамку с фото',300,285],['Башню из коробок',170,200],['Цветок',100,120]]
+.forEach(a=>add('b',a[0],a[1],a[2],0x4fd0e0,C(.14,.35),a[1]<72?1:.2));
+
+/* ---------- игроки ---------- */
+const me={x:192*S,z:225*S,yaw:0,pitch:0,name:''};
+let room={},players={},ref,pref,sleepEnd=0,stunEnd=0,safeEnd=0,seenSleep=0,seenRound=0;
+const avatars={};
+const now=()=>Date.now(),playing=()=>room.s&&now()-room.s<ROUND*1000&&(room.bad||0)<100;
+const isChild=()=>playing()&&room.child===id;
+const alive=()=>Object.entries(players).filter(([k,p])=>now()-p.t<9000);
+function avatar(child){
+  const g=new THREE.Group(),k=child?.55:1;
+  mesh(C(.24*k,.8*k),child?0xffb347:0x4a7dff,0,.65*k,0,g);
+  mesh(new THREE.SphereGeometry(child?.22:.2,12,10),0xffd2b0,0,1.3*k+.05,0,g);
+  [-.08,.08].forEach(x=>mesh(new THREE.SphereGeometry(.03),0x222222,x,1.33*k+.05,-(child?.21:.19),g));
+  [-.12,.12].forEach(x=>mesh(B(.14*k,.4*k,.14*k),0x333355,x,.18*k,0,g));
+  g.userData.child=child;scene.add(g);return g}
+
+$('join').onclick=async()=>{
+  me.name=$('name').value.trim()||'Игрок';localStorage.setItem('np_name',me.name);
+  ref=doc(db,'neposeda',$('code').value.trim().replace(/\//g,'')||'дом');pref=doc(collection(ref,'p'),id);
+  try{await setDoc(ref,{ok:1},{merge:true});await send(true)}
+  catch(e){$('who').textContent='Нет связи с Firebase: '+e.code;return}
+  onSnapshot(ref,s=>{room=s.data()||{};
+    if(room.s!==seenRound){seenRound=room.s;seenSleep=room.sleep||0;sleepEnd=stunEnd=0;
+      if(room.s&&playing()){const c=room.child===id;me.x=(c?90:192)*S+(c?0:Math.random()-.5);me.z=(c?250:150)*S;me.yaw=0;
+        say(c?'Ты малыш! Шали!':'Ты смотритель. Следи за малышом!')}}
+    if((room.sleep||0)>seenSleep){seenSleep=room.sleep;sleepEnd=now()+10000;safeEnd=now()+14000;
+      if(room.child===id){me.x=85*S;me.z=266*S}say('Малыш уложен спать')}
+  });
+  onSnapshot(collection(ref,'p'),s=>{players={};s.forEach(d=>players[d.id]=d.data())});
+  $('menu').style.display='none';
+};
+let last='',lastT=0;
+function send(force){
+  const d={name:me.name,x:+me.x.toFixed(2),z:+me.z.toFixed(2),yaw:+me.yaw.toFixed(2)},s=JSON.stringify(d);
+  if(!force&&(now()-lastT<300||(s===last&&now()-lastT<3000)))return;
+  last=s;lastT=now();return setDoc(pref,{...d,t:now()})}
+addEventListener('pagehide',()=>{if(pref)deleteDoc(pref)});
+const upd=o=>updateDoc(ref,o).catch(e=>say('Ошибка сети: '+e.code));
+function start(){
+  const a=alive();if(a.length<2)return say('Нужно хотя бы 2 игрока');
+  const used={};items.forEach(i=>used[i.k]=0);
+  upd({s:now(),child:a[Math.random()*a.length|0][0],bad:0,sleep:0,u:used})}
+
+let msgT;function say(t){$('msg').textContent=t;clearTimeout(msgT);msgT=setTimeout(()=>$('msg').textContent='',2200)}
+const dist=(x,z)=>Math.hypot(x-me.x,z-me.z);
+const used=i=>(room.u||{})[i.k]||0;
+let action=null;
+function findAction(){
+  if(!ref)return null;
+  if(!playing())return ['Начать раунд',start];
+  if(now()<sleepEnd&&isChild()||now()<stunEnd)return null;
+  if(!isChild()){
+    const p=players[room.child];
+    return p&&now()>safeEnd&&dist(p.x,p.z)<1.4?['Уложить спать',()=>{safeEnd=now()+14000;upd({sleep:increment(1)})}]:null}
+  const i=items.find(i=>dist(i.x,i.z)<1.3&&(i.type==='d'?now()-used(i)>20000:!used(i)));
+  if(!i)return null;
+  const label={d:'Залезть: ',t:'Поставить: ',b:'Сломать: '}[i.type]+i.name;
+  return [label,()=>{
+    const o={['u.'+i.k]:now()};
+    if(i.type!=='t')o.bad=increment(i.type==='d'?12:4);
+    upd(o);say(i.type==='t'?'Ловушка готова':i.type==='d'?'Ой! '+i.name:'Бах!')}]}
+const doAct=()=>{const a=findAction();if(a)a[1]()};
+$('act').onpointerdown=doAct;
+
+/* ---------- управление ---------- */
+const keys={},joy={x:0,y:0};let jid=null,lid=null,lx=0,ly=0;
+addEventListener('keydown',e=>{keys[e.code]=1;if(e.code==='KeyE'&&!e.repeat)doAct()});
+addEventListener('keyup',e=>keys[e.code]=0);
+function moveJoy(e){const r=$('joy').getBoundingClientRect();let x=(e.clientX-r.left-60)/45,y=(e.clientY-r.top-60)/45;
+  const l=Math.max(1,Math.hypot(x,y));joy.x=x/l;joy.y=y/l;$('knob').style.transform=`translate(${joy.x*35}px,${joy.y*35}px)`}
+$('joy').onpointerdown=e=>{jid=e.pointerId;moveJoy(e)};
+R.domElement.onpointerdown=e=>{lid=e.pointerId;lx=e.clientX;ly=e.clientY};
+addEventListener('pointermove',e=>{
+  if(e.pointerId===jid)moveJoy(e);
+  if(e.pointerId===lid){me.yaw-=(e.clientX-lx)*.006;me.pitch=Math.max(-1.2,Math.min(1.2,me.pitch-(e.clientY-ly)*.005));lx=e.clientX;ly=e.clientY}});
+const end=e=>{if(e.pointerId===jid){jid=null;joy.x=joy.y=0;$('knob').style.transform=''}if(e.pointerId===lid)lid=null};
+addEventListener('pointerup',end);addEventListener('pointercancel',end);
+const free=(x,z)=>!solids.some(s=>Math.hypot(x-Math.max(s[0],Math.min(x,s[2])),z-Math.max(s[1],Math.min(z,s[3])))<.24);
+
+/* ---------- цикл ---------- */
+let prev=performance.now(),uiT=0;
+function loop(t){
+  requestAnimationFrame(loop);
+  const dt=Math.min(.05,(t-prev)/1000);prev=t;
+  const child=isChild(),asleep=child&&now()<sleepEnd,stuck=asleep||now()<stunEnd;
+  let f=(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0)-joy.y;
+  let r=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0)+joy.x;
+  if(!stuck&&ref){
+    const v=(child?3.4:3)*dt/Math.max(1,Math.hypot(f,r)),s=Math.sin(me.yaw),c=Math.cos(me.yaw);
+    const nx=me.x+(-s*f+c*r)*v,nz=me.z+(-c*f-s*r)*v;
+    if(free(nx,me.z))me.x=nx;if(free(me.x,nz))me.z=nz}
+  cam.position.set(me.x,asleep?.6:child?.85:1.6,me.z);cam.rotation.set(me.pitch,me.yaw,asleep?1.2:0);
+  items.forEach(i=>{
+    const u=used(i),on=playing();
+    if(i.type==='d'){i.m.material=mat(i.m.userData.c||(i.m.userData.c=i.m.material.color.getHex()));i.m.scale.setScalar(child&&now()-u>20000?1+Math.sin(t/200)*.1:1)}
+    if(i.type==='t'){i.m.visible=!on||(child?u>=0:u===0);i.m.material=mat(u>0?0xff3b6b:0x39d98a);
+      if(!child)i.m.visible=on&&u>0; /* смотритель видит только поставленную */
+      if(on&&!child&&u>0&&dist(i.x,i.z)<.5&&now()>stunEnd+2000){
+        stunEnd=now()+3000;say('Ловушка: '+i.name+'!');upd({['u.'+i.k]:-1,bad:increment(5)})}}
+    if(i.type==='b'){const broken=on&&u;i.m.rotation.z=broken?1.5:0;i.m.position.y=broken?.15:i.h}});
+  const a=alive();
+  a.forEach(([k,p])=>{if(k===id)return;
+    const c=playing()&&room.child===k;let g=avatars[k];
+    if(!g||g.userData.child!==c){if(g)scene.remove(g);g=avatars[k]=avatar(c);g.position.set(p.x,0,p.z)}
+    g.position.x+=(p.x-g.position.x)*.2;g.position.z+=(p.z-g.position.z)*.2;g.rotation.y=p.yaw;
+    g.rotation.z=c&&now()<sleepEnd?1.5:0});
+  for(const k in avatars)if(!a.some(x=>x[0]===k)){scene.remove(avatars[k]);delete avatars[k]}
+  if(ref&&t-uiT>150){uiT=t;send();
+    const bad=Math.min(100,room.bad||0),left=Math.max(0,Math.ceil(ROUND-(now()-(room.s||0))/1000));
+    $('fill').style.width=bad+'%';$('bad').textContent='Малышу плохо: '+bad+'%';
+    $('info').textContent=playing()?`${Math.floor(left/60)}:${String(left%60).padStart(2,'0')}  ${child?'Ты малыш':'Ты смотритель'}`:
+      (room.s?(bad>=100?'Победил малыш! ':'Победили смотрители! '):'')+'Игроков: '+a.length;
+    if(asleep)$('msg').textContent='Сон… '+Math.ceil((sleepEnd-now())/1000);
+    else if($('msg').textContent.startsWith('Сон…'))$('msg').textContent='';
+    const x=findAction();$('act').style.display=x?'block':'none';if(x)$('act').textContent=x[0]}
+  R.render(scene,cam)}
+requestAnimationFrame(loop);
+</script></body></html>
