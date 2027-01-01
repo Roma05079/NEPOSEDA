@@ -19,7 +19,7 @@ button svg{width:1.5em;height:1.5em;vertical-align:middle;margin-right:.35em}
 #jump{position:fixed;right:22px;bottom:calc(34px + env(safe-area-inset-bottom));width:88px;height:88px;border-radius:50%;border:3px solid #fff;padding:0}
 #jump svg{width:48px;height:48px;margin:0}
 #side{position:fixed;right:18px;bottom:calc(138px + env(safe-area-inset-bottom));display:grid;gap:10px;justify-items:end;max-width:60vw}
-#msg{position:fixed;top:27%;width:100%;padding:0 16px;text-align:center;font-size:25px;font-weight:800;text-shadow:0 3px 10px #000;pointer-events:none}
+#msg{z-index:9;position:fixed;top:27%;width:100%;padding:0 16px;text-align:center;font-size:25px;font-weight:800;text-shadow:0 3px 10px #000;pointer-events:none}
 #tvb{position:fixed;right:12px;top:calc(104px + env(safe-area-inset-top));padding:8px;z-index:6}
 #tvb svg{width:30px;height:30px;margin:0;display:block}
 #menu{position:fixed;inset:0;display:grid;place-items:center;overflow:auto;padding:16px;text-align:center;background:radial-gradient(circle at 50% 25%,#8a5cffd9,#1a1446f2)}
@@ -51,11 +51,11 @@ body.tv #view,body.tv #skb{top:auto;bottom:3vh;left:3vw}body.tv #skb{left:14vw}
 <div id="side"><button id="grab" hidden></button><button id="act" hidden></button></div>
 <div id="hint" class="glass"><span>Стрелки: идти и крутить камеру</span><span>ОК: действие</span><span><b style="background:#ff4f5e"></b>прыжок</span><span><b style="background:#39d98a"></b>поднять</span></div>
 <button id="tvb" class="glass" aria-label="Режим ТВ"><svg viewBox="0 0 32 32"><path d="M10 2l6 6 6-6" stroke="#ffd54a" stroke-width="2.5" fill="none"/><rect x="2" y="8" width="28" height="21" rx="4" fill="#fff"/><rect x="6" y="12" width="20" height="13" rx="2" fill="#4fc3ff"/></svg></button>
-<button id="view" class="glass">Вид: 3 лицо</button><button id="skb" class="glass">Скины</button><div id="skins" hidden></div>
+<button id="view" class="glass" hidden>Вид: 3 лицо</button><button id="skb" class="glass" hidden>Скины</button><div id="skins" hidden></div>
 <div id="menu"><div id="card" class="glass"><h1>Непоседа</h1>
 <p>Один игрок становится малышом и шалит. Остальные следят, чтобы с ним ничего не случилось.</p>
 <div id="who"></div><input id="name" placeholder="Ник в Games или имя" maxlength="16"><input id="pw" type="password" placeholder="Пароль Games"><input id="code" placeholder="Комната" value="дом" maxlength="12">
-<button id="sk2">Скины</button><button id="join">Войти в дом</button><button id="guest">Играть гостем</button><a href="https://roma05079.github.io/Games/">Регистрация в Games</a></div></div>
+<button id="join">Войти в дом</button><button id="guest">Играть гостем</button><a href="https://roma05079.github.io/Games/">Регистрация в Games</a></div></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5.3.5/dist/mqtt.min.js"></script>
@@ -225,7 +225,7 @@ const B=(a,b,c)=>new THREE.BoxGeometry(a,b,c),C=(r,h)=>new THREE.CylinderGeometr
 /* ---------- игроки ---------- */
 const me={x:192*S,y:0,z:225*S,yaw:Math.PI,name:'',w:0,st:0,held:''};
 let room={},others={},net=null,topic='',joined=0,sleepEnd=0,stunEnd=0,safeEnd=0,seenSleep=0,seenRound=0,vy=0,camYaw=0,skin={};
-const now=()=>Date.now(),playing=()=>room.s&&now()-room.s<ROUND*1000&&(room.bad||0)<100;
+const now=()=>Date.now(),playing=()=>room.s&&now()-t0<ROUND*1000&&(room.bad||0)<100;
 const isChild=()=>playing()&&room.child===id;
 const alive=()=>[[id,me],...Object.entries(others).filter(([k,p])=>now()-p.t<9000)];
 
@@ -238,6 +238,13 @@ const KIDS=[{n:'Комбинезон',h:'#e8cb8c',t:'#17607a',l:'#17607a',long:1
  {n:'Футболка Дино',h:'#e8cb8c',t:'#f4f1e8',l:'#8a8f99',d:['#55b94a','#ef5b45','#69b7dd','#d9d83c']},
  {n:'Оливковая майка',h:'#e2c07e',t:'#7d7a5c',l:'#7d7a5c',bare:1},
  {n:'Одеяло в клетку',h:'#8a6238',t:'#f6f6f4',l:'#f6f6f4',long:1,st:'bun',d:['#111','#111','#111','#111','#111','#111']}];
+const PRICE=[0,60,150,300];
+let wallet={coins:0,own:['w0','c0']},walletKey='',t0=0,myRound=0;
+const saveWallet=()=>{try{localStorage.setItem(walletKey,JSON.stringify(wallet))}catch(e){}};
+function loadWallet(){walletKey='np_wallet_'+me.name.toLowerCase();try{Object.assign(wallet,JSON.parse(localStorage.getItem(walletKey)))}catch(e){}
+  for(const k of ['w','c'])if(!wallet.own.includes(k+pick[k]))pick[k]=0;coinText()}
+const coinText=()=>$('skb').textContent='Скины, монет: '+wallet.coins;
+function earn(n){if(room.solo)return;wallet.coins+=n;saveWallet();coinText();say('+'+n+' монет')}
 let pick={w:0,c:0};try{Object.assign(pick,JSON.parse(localStorage.getItem('np_skin')))}catch(e){}
 function tag(text){const c=document.createElement('canvas');c.width=384;c.height=96;const x=c.getContext('2d');x.font='bold 44px system-ui';const w=Math.min(376,x.measureText(text).width+44);
   x.fillStyle='#1a1446cc';x.fillRect(192-w/2,14,w,68);x.fillStyle='#fff';x.textAlign='center';x.textBaseline='middle';x.fillText(text,192,50,350);
@@ -268,10 +275,12 @@ function openSkins(){
     sc.add(new THREE.HemisphereLight(0xffffff,0x887766,1.05));
     shots=[CARE,KIDS].map((L,t)=>L.map((_,i)=>{const g=human({sk:{w:i,c:i}},!!t);g.userData.tag.visible=false;g.rotation.y=.25;sc.add(g);r.render(sc,c);sc.remove(g);return r.domElement.toDataURL()}));r.dispose()}
   const box=$('skins');box.hidden=false;
-  box.innerHTML=[['Смотритель','w',CARE],['Малыш','c',KIDS]].map(([title,key,L],t)=>`<h2>${title}</h2>`+L.map((k,i)=>`<button class="sk${pick[key]===i?' on':''}" data-k="${key}" data-i="${i}"><img src="${shots[t][i]}" alt="">${k.n}</button>`).join('')).join('')+'<p><button id="done">Готово</button></p>';
-  box.querySelectorAll('.sk').forEach(b=>b.onclick=()=>{pick[b.dataset.k]=+b.dataset.i;localStorage.setItem('np_skin',JSON.stringify(pick));me.sk=pick;openSkins();box.querySelector(`[data-k="${b.dataset.k}"][data-i="${b.dataset.i}"]`).focus()});
+  box.innerHTML=`<p>Монет: ${wallet.coins}</p>`+[['Смотритель','w',CARE],['Малыш','c',KIDS]].map(([title,key,L],t)=>`<h2>${title}</h2>`+L.map((k,i)=>`<button class="sk${pick[key]===i?' on':''}" data-k="${key}" data-i="${i}"><img src="${shots[t][i]}" alt="">${k.n}<br>${wallet.own.includes(key+i)?(pick[key]===i?'Выбран':'Выбрать'):'Купить за '+PRICE[i]}</button>`).join('')).join('')+'<p><button id="done">Готово</button></p>';
+  box.querySelectorAll('.sk').forEach(b=>b.onclick=()=>{const key=b.dataset.k,i=+b.dataset.i;
+    if(!wallet.own.includes(key+i)){if(wallet.coins<PRICE[i])return say('Не хватает монет');wallet.coins-=PRICE[i];wallet.own.push(key+i);saveWallet();coinText()}
+    pick[key]=i;localStorage.setItem('np_skin',JSON.stringify(pick));me.sk=pick;openSkins();box.querySelector(`[data-k="${b.dataset.k}"][data-i="${b.dataset.i}"]`).focus()});
   $('done').onclick=()=>box.hidden=true}
-$('skb').onclick=$('sk2').onclick=openSkins;me.sk=pick;
+$('skb').onclick=openSkins;me.sk=pick;
 /* вид от первого лица: стены выше */
 let fp=0,pitch=0;
 const walls=scene.children.filter(m=>{const h=m.geometry&&m.geometry.parameters&&m.geometry.parameters.height;return h>=1.04&&h<=1.07}).map(m=>[m,m.position.y]);
@@ -292,19 +301,21 @@ function pose(k,p,t){
 const pub=m=>{if(net&&net.connected){m.from=id;net.publish(topic,JSON.stringify(m))}};
 const sendMe=()=>pub({t:'p',p:me});
 function apply(o){
+  const hurt=o.add&&o.add.bad;
   Object.assign(room,o.set);for(const k in o.add||{})room[k]=(room[k]||0)+o.add[k];
   room.u=Object.assign(room.u||{},o.u);room.pos=Object.assign(room.pos||{},o.pos);
-  if(room.s!==seenRound){seenRound=room.s;seenSleep=room.sleep||0;sleepEnd=stunEnd=0;
+  if(room.s!==seenRound){seenRound=room.s;t0=now();myRound=room.s;seenSleep=room.sleep||0;sleepEnd=stunEnd=0;
     if(playing()){const c=room.child===id;me.x=(c?90:192)*S+(c?0:Math.random()-.5);me.z=(c?250:150)*S;me.y=0;me.held='';say(c?'Ты малыш! Шали!':'Ты смотритель. Следи за малышом!')}}
   if((room.sleep||0)>seenSleep){seenSleep=room.sleep;sleepEnd=now()+7000;safeEnd=now()+14000;
-    if(room.child===id){me.x=106*S;me.z=281*S;me.y=0;me.held=''}say('Малыш уложен спать')}}
+    if(room.child===id){me.x=106*S;me.z=281*S;me.y=0;me.held=''}say('Малыш уложен спать')}
+  if(hurt&&room.child===id)earn(5)}
 const upd=o=>{apply(o);pub({t:'u',o})};
 function get(m){
   if(!m||m.from===id)return;
   if((m.t==='p'||m.t==='hi')&&m.p){if(!others[m.from])say(String(m.p.name).slice(0,16)+' заходит в дом');others[m.from]={...m.p,t:now()};
-    if(m.t==='hi'){sendMe();if(alive().map(a=>a[0]).filter(k=>k!==m.from).sort()[0]===id)pub({t:'room',r:room})}}
+    if(m.t==='hi'){sendMe();if(alive().map(a=>a[0]).filter(k=>k!==m.from).sort()[0]===id)pub({t:'room',r:room,el:now()-t0})}}
   else if(m.t==='u')apply(m.o);
-  else if(m.t==='room'&&!room.s){seenRound=m.r.s;seenSleep=m.r.sleep||0;room=m.r}
+  else if(m.t==='room'&&!room.s){seenRound=m.r.s;seenSleep=m.r.sleep||0;room=m.r;t0=now()-(m.el||0);myRound=room.s}
   else if(m.t==='bye')delete others[m.from]}
 function enter(name){
   if(joined)return;
@@ -313,7 +324,7 @@ function enter(name){
   topic='roma05079-games/neposeda/'+encodeURIComponent($('code').value.trim().toLowerCase()||'дом');
   $('who').textContent='Подключаюсь';
   net=mqtt.connect('wss://broker.emqx.io:8084/mqtt',{reconnectPeriod:2000});
-  net.on('connect',()=>net.subscribe(topic,()=>{joined=1;$('menu').style.display='none';document.activeElement.blur();pub({t:'hi',p:me})}));
+  net.on('connect',()=>net.subscribe(topic,()=>{joined=1;$('menu').style.display='none';loadWallet();$('view').hidden=$('skb').hidden=false;document.activeElement.blur();pub({t:'hi',p:me})}));
   net.on('error',()=>$('who').textContent='Нет связи, пробую снова');
   net.on('message',(_,b)=>{try{get(JSON.parse(b))}catch(e){}})}
 addEventListener('pagehide',()=>pub({t:'bye'}));
@@ -337,8 +348,7 @@ $('join').onclick=async()=>{
     acc={id:j.localId,tok:j.idToken,ref:j.refreshToken,mail,exp:now()+3500000};localStorage.setItem('me',JSON.stringify(acc));await profile();enter($('name').value)}
   catch(e){$('who').textContent='Неверный ник или пароль'}};
 function start(){
-  const a=alive();if(a.length<2)return say('Нужно хотя бы 2 игрока');
-  upd({set:{s:now(),child:a[Math.random()*a.length|0][0],bad:0,sleep:0,u:{},pos:{}}})}
+  const a=alive();upd({set:{solo:a.length<2,s:now(),child:a.length<2?id:a[Math.random()*a.length|0][0],bad:0,sleep:0,u:{},pos:{}}})}
 
 let msgT;function say(t){$('msg').textContent=t;clearTimeout(msgT);msgT=setTimeout(()=>$('msg').textContent='',2200)}
 const dist=(x,z)=>Math.hypot(x-me.x,z-me.z);
@@ -349,7 +359,7 @@ function findAction(){
   if(!playing())return ['Начать раунд',start];
   if(stuck())return null;
   if(!isChild()){const p=others[room.child];
-    return p&&now()>safeEnd&&dist(p.x,p.z)<1.15?['Уложить спать',()=>{safeEnd=now()+14000;upd({add:{sleep:1}})}]:null}
+    return p&&now()>safeEnd&&dist(p.x,p.z)<1.15?['Уложить спать',()=>{safeEnd=now()+14000;upd({add:{sleep:1}});earn(15)}]:null}
   const i=items.find(i=>i.type!=='c'&&i.k!==me.held&&dist(i.x,i.z)<1.3&&(i.type==='d'?now()-used(i)>20000:!used(i)));
   if(!i)return null;
   return [{d:'Залезть: ',t:'Поставить: ',b:'Сломать: '}[i.type]+i.name,()=>{
@@ -415,6 +425,7 @@ function loop(t){
     if(canGo(me.x+dx,me.z))me.x+=dx;if(canGo(me.x,me.z+dz))me.z+=dz;me.yaw=Math.atan2(dx,dz);me.w=1}
   vy-=20*dt;me.y=Math.max(0,me.y+vy*dt*.6);if(!me.y&&vy<0)vy=0;
   if(!playing())me.held='';
+  if(myRound&&myRound===room.s&&!playing()){myRound=0;if(((room.bad||0)>=100)===(room.child===id))earn(40)}
   const a=alive();
   if(joined){a.forEach(([k,p])=>pose(k,p,t));
     const d=document.body.classList.contains('tv')?1.25:1;
@@ -433,10 +444,10 @@ function loop(t){
     if(i.type==='b'){const broken=on&&u&&!h;i.m.rotation.z=broken?1.5:0;if(broken)i.m.position.y=.15}});
   if(joined&&t-sent>100){sent=t;sendMe()}
   if(joined&&t-uiT>150){uiT=t;$('skb').hidden=!!playing();
-    const bad=Math.min(100,room.bad||0),left=Math.max(0,Math.ceil(ROUND-(now()-(room.s||0))/1000));
+    const bad=Math.min(100,room.bad||0),left=Math.max(0,Math.ceil(ROUND-(now()-t0)/1000));
     $('fill').style.width=bad+'%';$('bad').textContent='Малышу плохо: '+bad+'%';
     $('info').textContent=playing()?`${Math.floor(left/60)}:${String(left%60).padStart(2,'0')}  ${child?'Ты малыш':'Ты смотритель'}`:
-      (room.s?(bad>=100?'Победил малыш! ':'Победили смотрители! '):'')+'Игроков: '+a.length;
+      (!room.s?'Нажми «Начать раунд», чтобы ходить. ':'')+(room.s?(bad>=100?'Победил малыш! ':'Победили смотрители! '):'')+'Игроков: '+a.length;
     if(child&&now()<sleepEnd)$('msg').textContent='Сон… '+Math.ceil((sleepEnd-now())/1000);
     else if($('msg').textContent.startsWith('Сон…'))$('msg').textContent='';
     [['act',findAction(),''],['grab',findGrab(),GRAB_SVG]].forEach(([n,f,ic])=>{const b=$(n);b.hidden=!f;const h=f?ic+f[0]:'';if(b.dataset.h!==h){b.dataset.h=h;b.innerHTML=h}})}
